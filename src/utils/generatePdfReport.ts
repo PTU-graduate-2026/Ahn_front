@@ -172,20 +172,26 @@ export const buildPdfReport = async (
   // 결과 화면과 같은 순서: 심각도 → 실제 악용(KEV) → CVSS 높은 순
   const sorted = sortBySeverity(results);
 
-  // 악용 칸: KEV면 "실제 악용", 아니면 EPSS(30일 내 악용 확률), 둘 다 없으면 "-"
-  const exploitText = (r: ScanResult) =>
-    isKnownExploited(r) ? "실제 악용" : r.epssScore != null ? `EPSS ${formatEpss(Number(r.epssScore))}` : "-";
+  // KEV 칸: 실제 악용 중이면 "악용 중", 아니면 "-"
+  const kevText = (r: ScanResult) => (isKnownExploited(r) ? "악용 중" : "-");
+  // EPSS 칸(30일 내 악용 확률): 값이 없으면 "-". 칸이 좁아서 "1% 미만"은 "<1%"로 줄여 쓴다
+  const epssText = (r: ScanResult) => {
+    if (r.epssScore == null) return "-";
+    const text = formatEpss(Number(r.epssScore));
+    return text === "1% 미만" ? "<1%" : text;
+  };
 
   autoTable(doc, {
     startY: y,
-    head: [["CVE ID", "패키지명", "버전", "심각도", "CVSS", "악용", "수정 버전"]],
+    head: [["CVE ID", "패키지명", "버전", "심각도", { content: "CVSS", styles: { halign: "center" } }, { content: "KEV", styles: { halign: "center" } }, { content: "EPSS", styles: { halign: "center" } }, "수정 버전"]],
     body: sorted.map((r) => [
       r.cveId || r.vulnId || "-",
       r.pkgName,
       r.pkgVersion,
       (r.severity ?? "UNKNOWN").toUpperCase(),
       r.cvssScore != null ? Number(r.cvssScore).toFixed(1) : "-",
-      exploitText(r),
+      kevText(r),
+      epssText(r),
       r.fixedVer || "확인 필요",
     ]),
     headStyles: {
@@ -199,12 +205,13 @@ export const buildPdfReport = async (
     // A4 본문 폭 182mm. 버전 칸은 "8.2.7-1~deb12u1" 같은 Debian 버전이 한 줄에 들어가게 넉넉히
     columnStyles: {
       0: { cellWidth: 33 },
-      1: { cellWidth: 40 },
-      2: { cellWidth: 27 },
+      1: { cellWidth: 36 },
+      2: { cellWidth: 25 },
       3: { cellWidth: 19 },
       4: { cellWidth: 12, halign: "center" },
-      5: { cellWidth: 21, halign: "center" },
-      6: { cellWidth: 30 },
+      5: { cellWidth: 15, halign: "center" },
+      6: { cellWidth: 16, halign: "center" },
+      7: { cellWidth: 26 },
     },
     didParseCell: (data) => {
       if (data.section !== "body") return;
@@ -224,14 +231,17 @@ export const buildPdfReport = async (
         }
       }
       if (data.column.index === 5) {
-        if (data.cell.raw === "실제 악용") {
+        if (data.cell.raw === "악용 중") {
           data.cell.styles.textColor = RED;
           data.cell.styles.fontStyle = "bold";
-        } else if (data.cell.raw === "-") {
+        } else {
           data.cell.styles.textColor = MUTED;
         }
       }
-      if (data.column.index === 6 && data.cell.raw === "확인 필요") {
+      if (data.column.index === 6 && data.cell.raw === "-") {
+        data.cell.styles.textColor = MUTED;
+      }
+      if (data.column.index === 7 && data.cell.raw === "확인 필요") {
         data.cell.styles.textColor = MUTED;
       }
     },
@@ -266,7 +276,7 @@ export const buildPdfReport = async (
 
   autoTable(doc, {
     startY: y2,
-    head: [["패키지명", "버전", "타입", "라이선스", "취약점", "최고 CVSS", "실제 악용"]],
+    head: [["패키지명", "버전", "타입", "라이선스", { content: "취약점", styles: { halign: "center" } }, { content: "최고 CVSS", styles: { halign: "center" } }, { content: "실제 악용", styles: { halign: "center" } }]],
     body: sortedComponents.map((c) => {
       const risk = riskOf(c);
       return [
